@@ -19,6 +19,14 @@
     padding: clamp(12px, 2.5vmin, 28px);
   }
   p { margin: 0; text-align: center; overflow-wrap: anywhere; }
+  footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    min-height: 2.25rem;
+    gap: .4rem .75rem;
+  }
   #hint { color: #ddd; font-variant-numeric: tabular-nums; }
   #bowl {
     position: relative;
@@ -31,8 +39,17 @@
     box-shadow: inset 0 0 28px #15191c;
     cursor: crosshair;
   }
-  #bowl:focus-visible { outline: 2px solid #e4f5f8; outline-offset: 4px; }
   #bowl[aria-disabled="true"] { cursor: default; }
+  button:focus-visible { outline: 2px solid #e4f5f8; outline-offset: 4px; }
+  #close-tab {
+    padding: .35rem .7rem;
+    border: 1px solid #929292;
+    border-radius: .4rem;
+    background: #383838;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 </style>
 
@@ -41,7 +58,10 @@
   <button id="bowl" type="button" aria-label="Make a splash" aria-describedby="hint">
     <canvas aria-hidden="true"></canvas>
   </button>
-  <p id="hint" role="status">Tap the water · 10 splashes left</p>
+  <footer>
+    <p id="hint" role="status">Tap the water · 6 splashes left</p>
+    <button id="close-tab" type="button" hidden>Close this tab</button>
+  </footer>
 </main>
 
 <script>
@@ -54,11 +74,11 @@
   const bowl = document.querySelector('#bowl');
   const canvas = bowl.querySelector('canvas');
   const hint = document.querySelector('#hint');
+  const closeTab = document.querySelector('#close-tab');
   const ctx = canvas.getContext('2d');
-  const colors = ['#7ee7ee', '#ffc382', '#b9a1ff', '#a2e9a0', '#ffa8ca', '#86adff', '#f3e581', '#91e4ca', '#f2a896', '#d4c6ff'];
+  const colors = ['#7ee7ee', '#ffc382', '#b9a1ff', '#a2e9a0', '#ffa8ca', '#86adff'];
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const duration = reducedMotion ? .85 : 4.8;
-  const deadline = performance.now() + 13000;
+  const duration = reducedMotion ? .85 : 9;
   let width, height, used = 0, frameId = 0, waves = [];
 
   function resize() {
@@ -71,10 +91,10 @@
   }
 
   function splash(event) {
-    const start = performance.now();
-    if (used === colors.length || start >= deadline - 800) return;
+    if (used === colors.length) return;
     clearTimeout(idle);
 
+    const start = performance.now();
     const rect = canvas.getBoundingClientRect();
     const x = event?.detail ? (event.clientX - rect.left) / rect.width : .5;
     const y = event?.detail ? (event.clientY - rect.top) / rect.height : .5;
@@ -86,10 +106,13 @@
     waves.push({ start, color, sources });
 
     const left = colors.length - used;
-    if (!left) bowl.setAttribute('aria-disabled', 'true');
-    hint.textContent = left
-      ? `Tap the water · ${left} ${left === 1 ? 'splash' : 'splashes'} left`
-      : 'Let the ripples settle.';
+    if (left) {
+      hint.textContent = `Tap the water · ${left} ${left === 1 ? 'splash' : 'splashes'} left`;
+    } else {
+      bowl.setAttribute('aria-disabled', 'true');
+      hint.textContent = 'Back to your task.';
+      closeTab.hidden = false;
+    }
     if (!frameId) frameId = requestAnimationFrame(draw);
   }
 
@@ -101,15 +124,18 @@
 
     for (const { start, color, sources } of waves) {
       const age = (now - start) / 1000;
-      const t = reducedMotion ? 1.6 : age;
-      const fade = reducedMotion ? 1 : Math.max(0, Math.min(1, (duration - age) / 1.2, (deadline - now) / 800));
+      const fade = reducedMotion ? 1 : (1 - (age / duration) ** 2) ** 2;
       ctx.strokeStyle = color;
 
-      for (const [x, y, strength] of sources) {
-        for (let i = 0; i < 5; i++) {
-          const radius = 136 * t - i * 12;
-          if (radius <= 0) break;
-          ctx.globalAlpha = .68 * strength * fade * (1 - i / 5) / (1 + radius / 190);
+      for (let i = 0; i < 5; i++) {
+        const t = (reducedMotion ? 1.6 : age) - i * .09;
+        if (t <= 0) break;
+
+        // The initial speed boost decays as each ring travels.
+        const radius = 68 * t + 136 * (1 - Math.exp(-t / 2));
+        const alpha = .68 * fade * (1 - i / 5) / (1 + radius / 190);
+        for (const [x, y, strength] of sources) {
+          ctx.globalAlpha = alpha * strength;
           ctx.beginPath();
           ctx.arc(x * width, y * height, radius * scale, 0, 2 * Math.PI);
           ctx.stroke();
@@ -118,21 +144,18 @@
     }
 
     frameId = waves.length ? requestAnimationFrame(draw) : 0;
-    if (!frameId && used === colors.length) settle();
-  }
-
-  function settle() {
-    clearTimeout(end);
-    cancelAnimationFrame(frameId);
-    ctx.clearRect(0, 0, width, height);
-    bowl.setAttribute('aria-disabled', 'true');
-    hint.textContent = 'Back to your task.';
   }
 
   resize();
   new ResizeObserver(resize).observe(bowl);
   const idle = setTimeout(splash, 4800);
-  const end = setTimeout(settle, deadline - performance.now());
   bowl.addEventListener('click', splash);
+  closeTab.addEventListener('click', () => {
+    window.close();
+    setTimeout(() => {
+      hint.textContent = 'Back to your task. Close this tab from your browser (Ctrl+W, or ⌘W on Mac).';
+    }, 150);
+  });
 </script>
+
 </html>
